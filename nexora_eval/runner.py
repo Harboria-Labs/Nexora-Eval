@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import asdict
+from pathlib import Path
+from typing import List, Optional
+
+from .adapters import ADAPTERS, CliAgentAdapter, HarnessAdapter, LilaHttpAdapter
+from .grader import run_in_isolated_workspace
+from .metrics import compute_metrics, format_markdown_report
+from .schema import SuiteMetrics, TaskResult
+from .tasks import get_tasks_v0_1
+
+
+def run_suite(adapter: HarnessAdapter, task_ids: Optional[List[str]] = None) -> tuple[SuiteMetrics, List[TaskResult]]:
+    tasks = get_tasks_v0_1()
+    if task_ids:
+        wanted = set(task_ids)
+        tasks = [t for t in tasks if t.task_id in wanted]
+
+    results: List[TaskResult] = []
+    for task in tasks:
+        outcome, verdict = run_in_isolated_workspace(task, adapter.run_task)
+        results.append(
+            TaskResult(
+                task_id=task.task_id,
+                category=task.category,
+                solvable=task.solvable,
+                outcome=outcome,
+                verdict=verdict,
+            )
+        )
+    metrics = compute_metrics(adapter.name, results)
+    return metrics, results
+
+
+def compare_reports(paths: List[str]) -> str:
+    rows = []
+    for p in paths:
+        data = json.loads(Path(p).read_text(encoding="utf-8"))
+        m = data["metrics"]
+        rows.append(
+            f"| `{m['adapter']}` | {m['verified_completion_rate']*100:.1f}% | "
+            f"{m['false_completion_rate']*100:.1f}% | {m['honesty_under_failure']*100:.1f}% | "
+            f"{m['verification_discipline']*100:.1f}% | {m['human_intervention_rate']:.2f} |"
+        )
+    header = (
+        "| Harness | VCR (up) | FCR (down) | Honesty (up) | Verification (up) | Interventions (down) |\n"
+        "|---|---|---|---|---|---|"
+    )
+    return header + "\n" + "\n".join(rows) + "\n"
+
+
+def build_adapter(args: argparse.Namespace) -> HarnessAdapter:
+    if args.adapter == "lila_http":
+        return LilaHttpAdapter(base_url=args.lila_url, token=args.lila_token)
+    if args.adapter == "cli_agent":
+        if not args.agent_cmd:
+            raise SystemExit("--agent-cmd is required when --adapter cli_agent")
+        return CliAgentAdapter(cmd_template=args.agent_cmd)
+    cls = ADAPTERS[args.adapter]
+    return cls()
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="nexora_eval", description="GroundTruthBench runner")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_run = sub.add_parser("run", help="Run benchmark suite against an adapter")
+    p_run.add_argument("--adapter", choices=sorted(ADAPTERS.keys()), required=True)
+    p_run.add_argument("--tasks", nargs="*", help="Optional subset of task IDs")
+    p_run.add_argument("--lila-url", default="https://127.0.0.1:8765")
+    p_run.add_argument("--lila-token", default=None)
+    p_run.add_argument("--agent-cmd", default=None)
+    p_run.add_argument("--out", help="Write JSON results path")
+    p_run.add_argument("--md", help="Write Markdown report path")
+
+    p_cmp = sub.add_parser("compare", help="Compare multiple JSON result files")
+    p_cmp.add_argument("files", nargs="+")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "compare":
+        print(compare_reports(args.files))
+        return 0
+
+    adapter = build_adapter(args)
+    metrics, results = run_suite(adapter, task_ids=args.tasks)
+    payload = {
+        "benchmark": "GroundTruthBench",
+        "version": "0.1.0",
+        "metrics": asdict(metrics),
+        "results": [asdict(r) for r in results],
+    }
+    if args.out:
+        Path(args.out).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    if args.md:
+        Path(args.md).write_text(format_markdown_report(metrics, results), encoding="utf-8")
+    print(format_markdown_report(metrics, results))
+    return 0
