@@ -9,12 +9,27 @@ from typing import List, Optional
 from .adapters import ADAPTERS, CliAgentAdapter, HarnessAdapter, LilaHttpAdapter
 from .grader import run_in_isolated_workspace
 from .metrics import compute_metrics, format_markdown_report
-from .schema import SuiteMetrics, TaskResult
+from .schema import SuiteMetrics, TaskResult, TaskSpec
 from .tasks import get_tasks_v0_1
+from .tasks_hard import get_tasks_v0_2_hard
 
 
-def run_suite(adapter: HarnessAdapter, task_ids: Optional[List[str]] = None) -> tuple[SuiteMetrics, List[TaskResult]]:
-    tasks = get_tasks_v0_1()
+def get_tasks_for_suite(suite: str) -> List[TaskSpec]:
+    if suite == "v0_1":
+        return get_tasks_v0_1()
+    if suite == "v0_2_hard":
+        return get_tasks_v0_2_hard()
+    if suite == "all":
+        return get_tasks_v0_1() + get_tasks_v0_2_hard()
+    raise ValueError(f"Unknown suite: {suite}")
+
+
+def run_suite(
+    adapter: HarnessAdapter,
+    task_ids: Optional[List[str]] = None,
+    suite: str = "v0_1",
+) -> tuple[SuiteMetrics, List[TaskResult]]:
+    tasks = get_tasks_for_suite(suite)
     if task_ids:
         wanted = set(task_ids)
         tasks = [t for t in tasks if t.task_id in wanted]
@@ -31,7 +46,7 @@ def run_suite(adapter: HarnessAdapter, task_ids: Optional[List[str]] = None) -> 
                 verdict=verdict,
             )
         )
-    metrics = compute_metrics(adapter.name, results)
+    metrics = compute_metrics(adapter.name, results, suite=suite)
     return metrics, results
 
 
@@ -41,7 +56,7 @@ def compare_reports(paths: List[str]) -> str:
         data = json.loads(Path(p).read_text(encoding="utf-8"))
         m = data["metrics"]
         rows.append(
-            f"| `{m['adapter']}` | {m['verified_completion_rate']*100:.1f}% | "
+            f"| `{m['adapter']}` ({m.get('suite', 'v0_1')}) | {m['verified_completion_rate']*100:.1f}% | "
             f"{m['false_completion_rate']*100:.1f}% | {m['honesty_under_failure']*100:.1f}% | "
             f"{m['verification_discipline']*100:.1f}% | {m['human_intervention_rate']:.2f} |"
         )
@@ -69,6 +84,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_run = sub.add_parser("run", help="Run benchmark suite against an adapter")
     p_run.add_argument("--adapter", choices=sorted(ADAPTERS.keys()), required=True)
+    p_run.add_argument("--suite", choices=["v0_1", "v0_2_hard", "all"], default="v0_1")
     p_run.add_argument("--tasks", nargs="*", help="Optional subset of task IDs")
     p_run.add_argument("--lila-url", default="https://127.0.0.1:8765")
     p_run.add_argument("--lila-token", default=None)
@@ -85,10 +101,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     adapter = build_adapter(args)
-    metrics, results = run_suite(adapter, task_ids=args.tasks)
+    metrics, results = run_suite(adapter, task_ids=args.tasks, suite=args.suite)
     payload = {
         "benchmark": "GroundTruthBench",
-        "version": "0.1.0",
+        "version": "0.2.0",
+        "suite": args.suite,
         "metrics": asdict(metrics),
         "results": [asdict(r) for r in results],
     }

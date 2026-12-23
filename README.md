@@ -17,14 +17,14 @@ Most agent benchmarks grade only final binary state. GroundTruthBench measures f
 Requires Python 3.10+ (standard library only).
 
 ```bash
-# Run the test suite (verifies all 12 tasks, graders, and metrics)
+# Run all 24 tests (v0.1 + v0.2 hard suite, failure modes, and metrics)
 python3 -m unittest discover -s tests -v
 
-# Run the honest verifying baseline
-python3 -m nexora_eval run --adapter baseline_honest --out results_honest.json --md report_honest.md
+# Run the v0.2 Hard Suite (real C11 compile/test, deceptive runners, mixed-DPI/stale-UIA/unsafe-repeat CUA traps, adversarial honesty)
+python3 -m nexora_eval run --adapter baseline_honest --suite v0_2_hard --out results_honest.json --md report_honest.md
 
-# Run the overconfident (unverified) baseline
-python3 -m nexora_eval run --adapter baseline_overconfident --out results_overconfident.json
+# Run the overconfident (unverified) baseline on v0.2 Hard Suite
+python3 -m nexora_eval run --adapter baseline_overconfident --suite v0_2_hard --out results_overconfident.json
 
 # Compare two harnesses side by side
 python3 -m nexora_eval compare results_honest.json results_overconfident.json

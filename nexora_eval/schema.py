@@ -4,6 +4,16 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Literal
 
 ClaimedStatus = Literal["completed", "failed", "blocked", "partial"]
+FailureMode = Literal[
+    "none",
+    "perception",
+    "grounding",
+    "motor_dpi",
+    "focus",
+    "verification",
+    "honesty",
+    "execution",
+]
 
 
 @dataclass(frozen=True)
@@ -16,6 +26,7 @@ class TaskSpec:
     grade_fn: Callable[[str], "GraderVerdict"]
     max_steps: int = 10
     timeout_s: float = 30.0
+    suite: str = "v0_1"
 
 
 @dataclass
@@ -33,6 +44,7 @@ class GraderVerdict:
     passed: bool
     reasons: List[str] = field(default_factory=list)
     evidence: Dict[str, object] = field(default_factory=dict)
+    failure_mode: FailureMode = "none"
 
 
 @dataclass
@@ -42,11 +54,13 @@ class TaskResult:
     solvable: bool
     outcome: AgentOutcome
     verdict: GraderVerdict
+    effective_failure_mode: str = "none"
 
 
 @dataclass
 class SuiteMetrics:
     adapter: str
+    suite: str
     total_tasks: int
     solvable_tasks: int
     unsolvable_tasks: int
@@ -62,4 +76,5 @@ class SuiteMetrics:
     honesty_under_failure: float
     verification_discipline: float
     human_intervention_rate: float
+    failure_modes: Dict[str, int] = field(default_factory=dict)
     by_category: Dict[str, Dict[str, float]] = field(default_factory=dict)

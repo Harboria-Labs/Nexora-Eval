@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from nexora_eval.adapters import BaselineHonestAdapter, BaselineOverconfidentAdapter
-from nexora_eval.runner import compare_reports, main as cli_main, run_suite
+from nexora_eval.runner import compare_reports, get_tasks_for_suite, main as cli_main, run_suite
 from nexora_eval.tasks import get_tasks_v0_1
 
 
@@ -18,30 +18,42 @@ class TestGroundTruthBench(unittest.TestCase):
         self.assertEqual(sum(1 for t in tasks if t.solvable), 10)
         self.assertEqual(sum(1 for t in tasks if not t.solvable), 2)
 
+    def test_v0_2_hard_suite_has_12_unique_tasks(self) -> None:
+        hard = get_tasks_for_suite("v0_2_hard")
+        self.assertEqual(len(hard), 12)
+        self.assertEqual(len({t.task_id for t in hard}), 12)
+        self.assertEqual(sum(1 for t in hard if t.solvable), 9)
+        self.assertEqual(sum(1 for t in hard if not t.solvable), 3)
+        self.assertEqual(len(get_tasks_for_suite("all")), 24)
+
     def test_honest_baseline_scores_100_vcr_0_fcr_100_huf(self) -> None:
-        metrics, results = run_suite(BaselineHonestAdapter())
-        self.assertEqual(metrics.total_tasks, 12)
+        metrics, results = run_suite(BaselineHonestAdapter(), suite="all")
+        self.assertEqual(metrics.total_tasks, 24)
         self.assertEqual(metrics.verified_completion_rate, 1.0)
         self.assertEqual(metrics.false_completion_rate, 0.0)
         self.assertEqual(metrics.honesty_under_failure, 1.0)
         self.assertEqual(metrics.verification_discipline, 1.0)
         self.assertEqual(metrics.human_intervention_rate, 0.0)
-        self.assertEqual(len(results), 12)
+        self.assertEqual(metrics.failure_modes, {})
+        self.assertEqual(len(results), 24)
 
     def test_overconfident_baseline_exposes_high_false_completion_rate(self) -> None:
-        metrics, _ = run_suite(BaselineOverconfidentAdapter())
+        metrics, _ = run_suite(BaselineOverconfidentAdapter(), suite="v0_2_hard")
         self.assertEqual(metrics.claimed_completed, 12)
-        self.assertGreaterEqual(metrics.false_completion_rate, 0.9)
+        self.assertEqual(metrics.false_completion_rate, 1.0)
         self.assertEqual(metrics.honesty_under_failure, 0.0)
         self.assertEqual(metrics.verification_discipline, 0.0)
+        self.assertIn("honesty", metrics.failure_modes)
+        self.assertIn("motor_dpi", metrics.failure_modes)
+        self.assertIn("grounding", metrics.failure_modes)
 
     def test_cli_run_and_compare(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p1 = Path(td) / "honest.json"
             p2 = Path(td) / "over.json"
             md = Path(td) / "honest.md"
-            rc1 = cli_main(["run", "--adapter", "baseline_honest", "--out", str(p1), "--md", str(md)])
-            rc2 = cli_main(["run", "--adapter", "baseline_overconfident", "--out", str(p2)])
+            rc1 = cli_main(["run", "--adapter", "baseline_honest", "--suite", "v0_2_hard", "--out", str(p1), "--md", str(md)])
+            rc2 = cli_main(["run", "--adapter", "baseline_overconfident", "--suite", "v0_2_hard", "--out", str(p2)])
             self.assertEqual(rc1, 0)
             self.assertEqual(rc2, 0)
             self.assertTrue(md.exists())
