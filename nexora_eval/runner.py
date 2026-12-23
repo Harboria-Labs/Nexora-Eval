@@ -69,7 +69,15 @@ def compare_reports(paths: List[str]) -> str:
 
 def build_adapter(args: argparse.Namespace) -> HarnessAdapter:
     if args.adapter == "lila_http":
-        return LilaHttpAdapter(base_url=args.lila_url, token=args.lila_token)
+        return LilaHttpAdapter(
+            base_url=args.lila_url,
+            token=args.lila_token,
+            env_file=args.lila_env,
+            ca_file=args.lila_ca,
+            cert_file=args.lila_cert,
+            key_file=args.lila_key,
+            timeout_s=args.timeout,
+        )
     if args.adapter == "cli_agent":
         if not args.agent_cmd:
             raise SystemExit("--agent-cmd is required when --adapter cli_agent")
@@ -88,6 +96,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--tasks", nargs="*", help="Optional subset of task IDs")
     p_run.add_argument("--lila-url", default="https://127.0.0.1:8765")
     p_run.add_argument("--lila-token", default=None)
+    p_run.add_argument("--lila-env", default=None)
+    p_run.add_argument("--lila-ca", default=None)
+    p_run.add_argument("--lila-cert", default=None)
+    p_run.add_argument("--lila-key", default=None)
+    p_run.add_argument("--timeout", type=float, default=90.0)
     p_run.add_argument("--agent-cmd", default=None)
     p_run.add_argument("--out", help="Write JSON results path")
     p_run.add_argument("--md", help="Write Markdown report path")

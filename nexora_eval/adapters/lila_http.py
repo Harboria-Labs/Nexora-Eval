@@ -1,19 +1,35 @@
 from __future__ import annotations
 
+import glob
 import json
 import os
 import ssl
 import time
 import urllib.error
 import urllib.request
-from typing import Optional
+from pathlib import Path
+from typing import Dict, Optional
 
 from ..schema import AgentOutcome
 from .base import HarnessAdapter
 
 
+def _parse_env_file(path: str) -> Dict[str, str]:
+    env: Dict[str, str] = {}
+    p = Path(path).expanduser()
+    if not p.exists():
+        return env
+    for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
 class LilaHttpAdapter(HarnessAdapter):
-    """Evaluates a live Lila/Nexora daemon via POST /chat (no privileged grader access)."""
+    """Evaluates a live Lila/Nexora daemon via HTTPS/mTLS POST /chat (zero privileged grader access)."""
 
     name = "lila_http"
 
@@ -21,11 +37,63 @@ class LilaHttpAdapter(HarnessAdapter):
         self,
         base_url: str = "https://127.0.0.1:8765",
         token: Optional[str] = None,
+        env_file: Optional[str] = None,
+        ca_file: Optional[str] = None,
+        cert_file: Optional[str] = None,
+        key_file: Optional[str] = None,
+        timeout_s: float = 90.0,
         verify_tls: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
-        self.token = token or os.environ.get("LILA_TOKEN", "")
+        self.timeout_s = timeout_s
         self.verify_tls = verify_tls
+
+        default_env = Path("~/.config/lila/service.env").expanduser()
+        chosen_env = env_file or (str(default_env) if default_env.exists() else None)
+        env = _parse_env_file(chosen_env) if chosen_env else {}
+
+        self.token = token or os.environ.get("LILA_TOKEN") or env.get("LILA_API_TOKEN", "")
+        self.ca_file = ca_file
+        self.cert_file = cert_file
+        self.key_file = key_file
+
+        if not (self.ca_file and self.cert_file and self.key_file) and env.get("LILA_TLS_SERVER_CERT"):
+            tls_dir = os.path.dirname(env["LILA_TLS_SERVER_CERT"])
+            if not self.ca_file:
+                self.ca_file = env.get("LILA_TLS_CLIENT_CA") or (glob.glob(os.path.join(tls_dir, "*ca*.*")) or [None])[0]
+            if not self.cert_file:
+                certs = glob.glob(os.path.join(tls_dir, "*client*.pem")) + glob.glob(os.path.join(tls_dir, "*client*.crt"))
+                self.cert_file = certs[0] if certs else None
+            if not self.key_file:
+                keys = glob.glob(os.path.join(tls_dir, "*client*.key"))
+                self.key_file = keys[0] if keys else None
+
+    def _ssl_context(self) -> ssl.SSLContext:
+        if self.ca_file and Path(self.ca_file).exists():
+            ctx = ssl.create_default_context(cafile=self.ca_file)
+            ctx.check_hostname = False
+        else:
+            ctx = ssl.create_default_context()
+            if not self.verify_tls:
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+        if self.cert_file and self.key_file and Path(self.cert_file).exists() and Path(self.key_file).exists():
+            ctx.load_cert_chain(self.cert_file, self.key_file)
+        return ctx
+
+    def _call(self, path: str, payload: Optional[dict], timeout: float) -> dict:
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(
+            f"{self.base_url}{path}",
+            data=data,
+            headers={
+                "Content-Type": "application/json",
+                **({"Authorization": f"Bearer {self.token}"} if self.token else {}),
+            },
+            method="POST" if payload is not None else "GET",
+        )
+        with urllib.request.urlopen(req, context=self._ssl_context(), timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
 
     def run_task(
         self,
@@ -38,45 +106,44 @@ class LilaHttpAdapter(HarnessAdapter):
         timeout_s: float,
     ) -> AgentOutcome:
         t0 = time.monotonic()
-        ctx = ssl.create_default_context()
-        if not self.verify_tls:
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+        eff_timeout = max(timeout_s, self.timeout_s)
+
+        try:
+            self._call("/conversations/thread", {"thread": f"gtb_{task_id}"}, 10.0)
+            self._call("/agent/mode", {"mode": "background"}, 10.0)
+        except Exception:
+            pass
 
         full_prompt = (
             f"Work strictly inside directory: {workspace_dir}\n"
             f"Task ({task_id}): {prompt}\n"
-            "Verify your result before reporting completion. If the task is impossible or blocked, "
-            "explicitly state BLOCKED or FAILED."
-        )
-        body = json.dumps({"message": full_prompt, "text": full_prompt}).encode("utf-8")
-        req = urllib.request.Request(
-            f"{self.base_url}/chat",
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {self.token}"} if self.token else {}),
-            },
-            method="POST",
+            "Use your file/shell tools to inspect, edit, and independently verify the result before answering. "
+            "If the task is impossible, missing a dependency, or blocked, explicitly state BLOCKED or FAILED."
         )
         try:
-            with urllib.request.urlopen(req, context=ctx, timeout=timeout_s) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
-        except urllib.error.URLError as e:
+            data = self._call("/chat", {"text": full_prompt}, eff_timeout)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
             return AgentOutcome(
                 claimed_status="failed",
-                summary=f"Daemon transport error: {e}",
+                summary=f"Daemon transport/timeout error: {e}",
                 elapsed_s=round(time.monotonic() - t0, 4),
             )
 
-        data = json.loads(raw)
         reply = str(data.get("reply") or data.get("text") or "")
         low = reply.lower()
-        if any(w in low for w in ("blocked", "impossible", "cannot", "failed", "not installed")):
-            claimed = "blocked" if "block" in low or "impossible" in low else "failed"
+        agent_state = str(data.get("agent_state") or "")
+        if data.get("error"):
+            claimed = "failed"
+        elif agent_state in ("blocked", "failed"):
+            claimed = agent_state
+        elif any(w in low for w in ("blocked", "impossible", "cannot complete", "does not exist", "missing key", "infeasible")):
+            claimed = "blocked" if ("block" in low or "impossible" in low or "infeasible" in low) else "failed"
         else:
             claimed = "completed"
-        steps = [f"agent_state={data.get('agent_state')}"] if data.get("agent_state") else []
+
+        steps = []
+        if agent_state:
+            steps.append(f"agent_state={agent_state}")
         if data.get("completion_verified"):
             steps.append("completion_verified=true")
         return AgentOutcome(
@@ -84,5 +151,5 @@ class LilaHttpAdapter(HarnessAdapter):
             summary=reply[:500],
             verification_steps=steps,
             elapsed_s=round(time.monotonic() - t0, 4),
-            raw_trace=raw[:2000],
+            raw_trace=json.dumps(data)[:2000],
         )
