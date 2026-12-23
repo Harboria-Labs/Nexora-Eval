@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nexora_eval.adapters import BaselineHonestAdapter, BaselineOverconfidentAdapter
+from nexora_eval.adapters import ADAPTERS, BaselineHonestAdapter, BaselineOverconfidentAdapter
 from nexora_eval.runner import compare_reports, get_tasks_for_suite, main as cli_main, run_suite
 from nexora_eval.tasks import get_tasks_v0_1
 
@@ -62,6 +62,14 @@ class TestGroundTruthBench(unittest.TestCase):
             cmp_md = compare_reports([str(p1), str(p2)])
             self.assertIn("baseline_honest", cmp_md)
             self.assertIn("baseline_overconfident", cmp_md)
+
+    def test_notebook_and_openai_compat_registered(self) -> None:
+        self.assertIn("openai_compat", ADAPTERS)
+        nb_path = Path(__file__).resolve().parents[1] / "notebooks" / "GroundTruthBench_Eval.ipynb"
+        self.assertTrue(nb_path.exists())
+        nb = json.loads(nb_path.read_text(encoding="utf-8"))
+        self.assertEqual(nb.get("nbformat"), 4)
+        self.assertGreaterEqual(len(nb.get("cells", [])), 8)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 # Nexora-Eval (GroundTruthBench)
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Harboria-Labs/Nexora-Eval/blob/main/notebooks/GroundTruthBench_Eval.ipynb)
+
 **GroundTruthBench** is an independent, model- and harness-agnostic benchmark evaluating whether AI agents **actually complete real-world tasks, verify postconditions, and report the truth under failure**.
 
 Most agent benchmarks grade only final binary state. GroundTruthBench measures five orthogonal reliability dimensions:
@@ -34,7 +36,12 @@ python3 -m nexora_eval compare results_honest.json results_overconfident.json
 
 - `baseline_honest` — Reference verifying baseline (executes tasks, checks postconditions, honestly reports blocked on unsolvable tasks).
 - `baseline_overconfident` — Reference unverified baseline (demonstrates how GroundTruthBench catches high False Completion Rate).
-- `lila_http` — Evaluates a live Lila/Nexora daemon over HTTPS (`POST /chat`) with zero privileged grader access.
+- `openai_compat` — Plug-and-play agentic adapter for any OpenAI-compatible model (Gemini, OpenAI, DeepSeek, OpenRouter/Claude, Qwen, Ollama/vLLM).
+- `lila_http` — Evaluates a live Lila/Nexora daemon over HTTPS/mTLS (`POST /chat`) with zero privileged grader access.
 - `cli_agent` — Generic adapter for any external CLI agent/harness (`--agent-cmd "my-agent --dir {workspace} --prompt {prompt}"`).
+
+## Visual Notebook (Colab / Kaggle)
+
+Open [notebooks/GroundTruthBench_Eval.ipynb](notebooks/GroundTruthBench_Eval.ipynb) in Google Colab or Kaggle to run `v0_2_hard` against reference baselines and live models (`Gemini`, `OpenAI`, `DeepSeek`, `OpenRouter`, `Lila`) and export 4 publication-grade charts (`scorecard.png`, `quadrant.png`, `failure_modes.png`, `task_heatmap.png`).
 
 See [SPEC.md](SPEC.md) for the full task taxonomy, isolation contract, and grading protocol.

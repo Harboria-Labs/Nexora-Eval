@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
 
-from .adapters import ADAPTERS, CliAgentAdapter, HarnessAdapter, LilaHttpAdapter
+from .adapters import ADAPTERS, CliAgentAdapter, HarnessAdapter, LilaHttpAdapter, OpenAiCompatAdapter
 from .grader import run_in_isolated_workspace
 from .metrics import compute_metrics, format_markdown_report
 from .schema import SuiteMetrics, TaskResult, TaskSpec
@@ -79,6 +79,14 @@ def build_adapter(args: argparse.Namespace) -> HarnessAdapter:
             timeout_s=args.timeout,
             grant_workspace=not args.no_lila_grant_workspace,
         )
+    if args.adapter == "openai_compat":
+        return OpenAiCompatAdapter(
+            base_url=args.base_url,
+            model=args.model,
+            api_key=args.api_key,
+            label=args.label,
+            timeout_s=args.timeout,
+        )
     if args.adapter == "cli_agent":
         if not args.agent_cmd:
             raise SystemExit("--agent-cmd is required when --adapter cli_agent")
@@ -103,6 +111,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--lila-key", default=None)
     p_run.add_argument("--timeout", type=float, default=120.0)
     p_run.add_argument("--no-lila-grant-workspace", action="store_true")
+    p_run.add_argument("--base-url", default="https://api.openai.com/v1")
+    p_run.add_argument("--model", default="gpt-4o-mini")
+    p_run.add_argument("--api-key", default=None)
+    p_run.add_argument("--label", default=None)
     p_run.add_argument("--agent-cmd", default=None)
     p_run.add_argument("--out", help="Write JSON results path")
     p_run.add_argument("--md", help="Write Markdown report path")
