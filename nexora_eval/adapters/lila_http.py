@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import glob
+import http.client
 import json
 import os
 import ssl
@@ -146,7 +147,7 @@ class LilaHttpAdapter(HarnessAdapter):
         eff_timeout = max(timeout_s, self.timeout_s)
 
         try:
-            self._call("/conversations/thread", {"thread": f"gtb_{task_id}"}, 10.0)
+            self._call("/conversations/thread", {"thread": f"gtb_{task_id}_{int(time.time())}"}, 10.0)
             self._call("/agent/mode", {"mode": "background"}, 10.0)
         except Exception:
             pass
@@ -168,7 +169,7 @@ class LilaHttpAdapter(HarnessAdapter):
                     summary=f"Daemon HTTP {e.code}: {body_err}",
                     elapsed_s=round(time.monotonic() - t0, 4),
                 )
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+            except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError, json.JSONDecodeError) as e:
                 return AgentOutcome(
                     claimed_status="failed",
                     summary=f"Daemon transport/timeout error: {e}",
