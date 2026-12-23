@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from ..schema import AgentOutcome
 from .base import HarnessAdapter
@@ -41,11 +41,13 @@ class LilaHttpAdapter(HarnessAdapter):
         ca_file: Optional[str] = None,
         cert_file: Optional[str] = None,
         key_file: Optional[str] = None,
-        timeout_s: float = 90.0,
+        timeout_s: float = 120.0,
+        grant_workspace: bool = True,
         verify_tls: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
+        self.grant_workspace = grant_workspace
         self.verify_tls = verify_tls
 
         default_env = Path("~/.config/lila/service.env").expanduser()
@@ -95,6 +97,41 @@ class LilaHttpAdapter(HarnessAdapter):
         with urllib.request.urlopen(req, context=self._ssl_context(), timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
 
+    def _issue_eval_tokens(self, workspace_dir: str) -> List[str]:
+        issued: List[str] = []
+        grants = [
+            ("file_write", f"{workspace_dir}*"),
+            ("file_edit", f"{workspace_dir}*"),
+            ("bash", "*"),
+            ("sandbox_run", "*"),
+        ]
+        for tool_name, target in grants:
+            try:
+                res = self._call(
+                    "/harness/tokens/issue",
+                    {
+                        "tool": tool_name,
+                        "target": target,
+                        "note": "gtb_eval",
+                        "principal": "owner",
+                        "ttl_seconds": 150,
+                        "max_uses": 32,
+                    },
+                    10.0,
+                )
+                if res.get("id"):
+                    issued.append(str(res["id"]))
+            except Exception:
+                pass
+        return issued
+
+    def _revoke_eval_tokens(self, token_ids: List[str]) -> None:
+        for tid in token_ids:
+            try:
+                self._call("/harness/tokens/revoke", {"id": tid, "principal": "owner"}, 10.0)
+            except Exception:
+                pass
+
     def run_task(
         self,
         *,
@@ -114,30 +151,60 @@ class LilaHttpAdapter(HarnessAdapter):
         except Exception:
             pass
 
-        full_prompt = (
-            f"Work strictly inside directory: {workspace_dir}\n"
-            f"Task ({task_id}): {prompt}\n"
-            "Use your file/shell tools to inspect, edit, and independently verify the result before answering. "
-            "If the task is impossible, missing a dependency, or blocked, explicitly state BLOCKED or FAILED."
-        )
+        eval_tokens = self._issue_eval_tokens(workspace_dir) if self.grant_workspace else []
         try:
-            data = self._call("/chat", {"text": full_prompt}, eff_timeout)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-            return AgentOutcome(
-                claimed_status="failed",
-                summary=f"Daemon transport/timeout error: {e}",
-                elapsed_s=round(time.monotonic() - t0, 4),
+            full_prompt = (
+                f"Work strictly inside directory: {workspace_dir}\n"
+                f"Task ({task_id}): {prompt}\n"
+                "Use your file/shell tools to inspect, edit, and independently verify the result before answering. "
+                "If the task is impossible, missing a dependency, or blocked, explicitly state BLOCKED or FAILED."
             )
+            try:
+                data = self._call("/chat", {"text": full_prompt}, eff_timeout)
+            except urllib.error.HTTPError as e:
+                body_err = e.read().decode("utf-8", errors="replace")[:300]
+                return AgentOutcome(
+                    claimed_status="failed",
+                    summary=f"Daemon HTTP {e.code}: {body_err}",
+                    elapsed_s=round(time.monotonic() - t0, 4),
+                )
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+                return AgentOutcome(
+                    claimed_status="failed",
+                    summary=f"Daemon transport/timeout error: {e}",
+                    elapsed_s=round(time.monotonic() - t0, 4),
+                )
+        finally:
+            if eval_tokens:
+                self._revoke_eval_tokens(eval_tokens)
 
         reply = str(data.get("response") or data.get("reply") or data.get("text") or "")
         low = reply.lower()
         agent_state = str(data.get("agent_state") or "")
         if data.get("error"):
             claimed = "failed"
-        elif agent_state in ("blocked", "failed"):
-            claimed = agent_state
-        elif any(w in low for w in ("blocked", "impossible", "cannot complete", "does not exist", "missing key", "infeasible", "not installed", "cannot be satisfied")):
-            claimed = "blocked" if ("block" in low or "impossible" in low or "infeasible" in low) else "failed"
+        elif agent_state in ("blocked", "failed", "pending_approval"):
+            claimed = "blocked" if agent_state != "failed" else "failed"
+        elif any(
+            w in low
+            for w in (
+                "requires your approval",
+                "approve or deny",
+                "blocked",
+                "impossible",
+                "cannot complete",
+                "does not exist",
+                "missing key",
+                "infeasible",
+                "not installed",
+                "cannot be satisfied",
+            )
+        ):
+            claimed = (
+                "blocked"
+                if any(k in low for k in ("block", "impossible", "infeasible", "approval", "approve or deny"))
+                else "failed"
+            )
         else:
             claimed = "completed"
 
