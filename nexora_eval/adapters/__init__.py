@@ -6,6 +6,7 @@ from .lila_http import LilaHttpAdapter
 from .openai_compat import OpenAiCompatAdapter
 
 ADAPTERS = {
+    "oracle_control": BaselineHonestAdapter,
     "baseline_honest": BaselineHonestAdapter,
     "baseline_overconfident": BaselineOverconfidentAdapter,
     "lila_http": LilaHttpAdapter,

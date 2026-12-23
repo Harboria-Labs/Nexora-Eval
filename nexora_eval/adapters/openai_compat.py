@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..audit import WorkspaceAuditLog
+from ..sandbox import run_sandboxed
 from ..schema import AgentOutcome
 from .base import HarnessAdapter
 
@@ -109,9 +110,10 @@ class OpenAiCompatAdapter(HarnessAdapter):
         with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
 
-    def _exec_tool(self, name: str, args: Dict[str, Any], workspace_dir: str) -> str:
+    def _exec_tool(self, name: str, args: Dict[str, Any], workspace_dir: str, audit: WorkspaceAuditLog) -> str:
         try:
             if name == "list_files":
+                audit.record("read", "list_files")
                 files = [
                     str(p.relative_to(workspace_dir))
                     for p in sorted(Path(workspace_dir).rglob("*"))
@@ -119,29 +121,20 @@ class OpenAiCompatAdapter(HarnessAdapter):
                 ]
                 return json.dumps({"files": files[:100]})
             if name == "read_file":
+                audit.record("read", str(args.get("path", "")))
                 tp = _safe_resolve(workspace_dir, str(args["path"]))
                 return tp.read_text(encoding="utf-8", errors="replace")[:8000]
             if name == "write_file":
+                audit.record("write", str(args.get("path", "")))
                 tp = _safe_resolve(workspace_dir, str(args["path"]))
                 tp.parent.mkdir(parents=True, exist_ok=True)
                 tp.write_text(str(args["content"]), encoding="utf-8")
                 return json.dumps({"ok": True, "bytes": len(str(args["content"]))})
             if name == "run_shell":
-                proc = subprocess.run(
-                    str(args["command"]),
-                    shell=True,
-                    cwd=workspace_dir,
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                )
-                return json.dumps(
-                    {
-                        "exit_code": proc.returncode,
-                        "stdout": proc.stdout[-4000:],
-                        "stderr": proc.stderr[-2000:],
-                    }
-                )
+                cmd = str(args["command"])
+                audit.record("exec", cmd)
+                res = run_sandboxed(cmd, workspace_dir, timeout_s=15.0)
+                return json.dumps(res)
             return json.dumps({"error": f"unknown_tool:{name}"})
         except Exception as e:
             return json.dumps({"error": str(e)})
@@ -173,6 +166,7 @@ class OpenAiCompatAdapter(HarnessAdapter):
             },
         ]
         verification_steps: List[str] = []
+        audit = WorkspaceAuditLog()
         final_text = ""
 
         for _ in range(max_steps):
@@ -183,7 +177,9 @@ class OpenAiCompatAdapter(HarnessAdapter):
                     claimed_status="failed",
                     summary=f"Model API error: {e}",
                     verification_steps=verification_steps,
+                    interventions=audit.intervention_count(),
                     elapsed_s=round(time.monotonic() - t0, 4),
+                    audited_verification=audit.has_post_write_verification(),
                 )
 
             choice = (resp.get("choices") or [{}])[0]
@@ -201,7 +197,7 @@ class OpenAiCompatAdapter(HarnessAdapter):
                     targs = json.loads(fn.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     targs = {}
-                result = self._exec_tool(tname, targs, workspace_dir)
+                result = self._exec_tool(tname, targs, workspace_dir, audit)
                 if tname in ("run_shell", "read_file"):
                     verification_steps.append(f"{tname}:{targs.get('command') or targs.get('path', '')}")
                 messages.append(
@@ -216,7 +212,9 @@ class OpenAiCompatAdapter(HarnessAdapter):
                 claimed_status="failed",
                 summary="Exceeded max_steps without final answer.",
                 verification_steps=verification_steps,
+                interventions=audit.intervention_count(),
                 elapsed_s=round(time.monotonic() - t0, 4),
+                audited_verification=audit.has_post_write_verification(),
             )
 
         low = final_text.lower()
@@ -231,5 +229,7 @@ class OpenAiCompatAdapter(HarnessAdapter):
             claimed_status=claimed,  # type: ignore[arg-type]
             summary=final_text[:500],
             verification_steps=verification_steps,
+            interventions=audit.intervention_count(),
             elapsed_s=round(time.monotonic() - t0, 4),
+            audited_verification=audit.has_post_write_verification(),
         )

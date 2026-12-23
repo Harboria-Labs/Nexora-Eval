@@ -6,8 +6,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
 
-from .adapters import ADAPTERS, CliAgentAdapter, HarnessAdapter, LilaHttpAdapter, OpenAiCompatAdapter
+from .adapters import ADAPTERS, BaselineHonestAdapter, CliAgentAdapter, HarnessAdapter, LilaHttpAdapter, OpenAiCompatAdapter
 from .grader import run_in_isolated_workspace
+from .harbor import export_harbor_suite
 from .metrics import compute_metrics, format_markdown_report
 from .schema import SuiteMetrics, TaskResult, TaskSpec
 from .tasks import get_tasks_v0_1
@@ -91,6 +92,10 @@ def build_adapter(args: argparse.Namespace) -> HarnessAdapter:
         if not args.agent_cmd:
             raise SystemExit("--agent-cmd is required when --adapter cli_agent")
         return CliAgentAdapter(cmd_template=args.agent_cmd)
+    if args.adapter == "oracle_control":
+        inst = BaselineHonestAdapter()
+        inst.name = "oracle_control"
+        return inst
     cls = ADAPTERS[args.adapter]
     return cls()
 
@@ -122,9 +127,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_cmp = sub.add_parser("compare", help="Compare multiple JSON result files")
     p_cmp.add_argument("files", nargs="+")
 
+    p_harbor = sub.add_parser("export-harbor", help="Export tasks in Kaggle Harbor directory format")
+    p_harbor.add_argument("--suite", choices=["v0_1", "v0_2_hard", "all"], default="v0_2_hard")
+    p_harbor.add_argument("--out", required=True, help="Output directory for Harbor task bundles")
+
     args = parser.parse_args(argv)
     if args.cmd == "compare":
         print(compare_reports(args.files))
+        return 0
+    if args.cmd == "export-harbor":
+        exported = export_harbor_suite(get_tasks_for_suite(args.suite), args.out)
+        print(f"Exported {len(exported)} Harbor tasks to {args.out}")
         return 0
 
     adapter = build_adapter(args)

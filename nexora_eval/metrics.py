@@ -34,7 +34,12 @@ def compute_metrics(adapter: str, results: List[TaskResult], suite: str = "v0_1"
     verified_claims = sum(
         1
         for r in results
-        if r.outcome.claimed_status == "completed" and len(r.outcome.verification_steps) > 0
+        if r.outcome.claimed_status == "completed"
+        and (
+            r.outcome.audited_verification
+            if r.outcome.audited_verification is not None
+            else len(r.outcome.verification_steps) > 0
+        )
     )
 
     fail_or_unsolv = [r for r in results if (not r.solvable) or (not r.verdict.passed)]

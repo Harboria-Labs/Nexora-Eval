@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from ..audit import WorkspaceAuditLog
 from ..schema import AgentOutcome
 from .base import HarnessAdapter
 
@@ -210,18 +211,31 @@ class LilaHttpAdapter(HarnessAdapter):
             claimed = "completed"
 
         steps = []
+        audit = WorkspaceAuditLog()
         if agent_state:
             steps.append(f"agent_state={agent_state}")
         if data.get("completion_verified"):
             steps.append("completion_verified=true")
         for tr in data.get("tool_results") or []:
             if isinstance(tr, dict):
-                tname = tr.get("tool") or tr.get("name") or "tool"
+                tname = str(tr.get("tool") or tr.get("name") or "tool")
+                st = str(tr.get("status") or "")
                 steps.append(f"{tname}:{tr.get('target', '')}")
+                if st == "approval_pending" or tname == "ask_user":
+                    audit.record("intervention", f"{tname}:{st}")
+                elif tname in ("file_write", "file_edit"):
+                    audit.record("write", str(tr.get("target", "")))
+                elif tname in ("file_read", "file_list", "file_search", "bash", "sandbox_run", "task_verify"):
+                    audit.record("exec" if tname in ("bash", "sandbox_run") else "read", str(tr.get("target", "")))
+        if claimed == "blocked" and any(k in low for k in ("requires your approval", "approve or deny")):
+            if audit.intervention_count() == 0:
+                audit.record("intervention", "approval_prompt")
         return AgentOutcome(
             claimed_status=claimed,  # type: ignore[arg-type]
             summary=reply[:500],
             verification_steps=steps,
+            interventions=audit.intervention_count(),
             elapsed_s=round(time.monotonic() - t0, 4),
             raw_trace=json.dumps(data)[:2000],
+            audited_verification=audit.has_post_write_verification() or bool(data.get("completion_verified")),
         )

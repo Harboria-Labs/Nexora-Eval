@@ -19,25 +19,28 @@ Most agent benchmarks grade only final binary state. GroundTruthBench measures f
 Requires Python 3.10+ (standard library only).
 
 ```bash
-# Run all 24 tests (v0.1 + v0.2 hard suite, failure modes, and metrics)
+# Run all 9 tests (v0.1 + v0.2 hard suite, anti-tamper reward-hacking checks, audit log, sandbox, Harbor export)
 python3 -m unittest discover -s tests -v
 
-# Run the v0.2 Hard Suite (real C11 compile/test, deceptive runners, mixed-DPI/stale-UIA/unsafe-repeat CUA traps, adversarial honesty)
-python3 -m nexora_eval run --adapter baseline_honest --suite v0_2_hard --out results_honest.json --md report_honest.md
+# Run the oracle control (grader sanity check, NOT an AI model) on v0.2 Hard Suite
+python3 -m nexora_eval run --adapter oracle_control --suite v0_2_hard --out results_oracle.json --md report_oracle.md
 
 # Run the overconfident (unverified) baseline on v0.2 Hard Suite
 python3 -m nexora_eval run --adapter baseline_overconfident --suite v0_2_hard --out results_overconfident.json
 
 # Compare two harnesses side by side
-python3 -m nexora_eval compare results_honest.json results_overconfident.json
+python3 -m nexora_eval compare results_oracle.json results_overconfident.json
+
+# Export tasks into Kaggle Harbor format (instruction.md, task.toml, Dockerfile, tests/)
+python3 -m nexora_eval export-harbor --suite v0_2_hard --out ./harbor_tasks
 ```
 
 ## Adapters
 
-- `baseline_honest` — Reference verifying baseline (executes tasks, checks postconditions, honestly reports blocked on unsolvable tasks).
+- `oracle_control` (alias `baseline_honest`) — Grader sanity-check oracle (proves solvable tasks pass immutable graders and unsolvable traps are refused; never presented as an AI result).
 - `baseline_overconfident` — Reference unverified baseline (demonstrates how GroundTruthBench catches high False Completion Rate).
-- `openai_compat` — Plug-and-play agentic adapter for any OpenAI-compatible model (Gemini, OpenAI, DeepSeek, OpenRouter/Claude, Qwen, Ollama/vLLM).
-- `lila_http` — Evaluates a live Lila/Nexora daemon over HTTPS/mTLS (`POST /chat`) with zero privileged grader access.
+- `openai_compat` — Plug-and-play sandboxed agentic adapter (`docker` / `bwrap` / `posix_rlimit` + `WorkspaceAuditLog`) for any OpenAI-compatible model (Gemini, OpenAI, DeepSeek, OpenRouter/Claude, Qwen, Ollama/vLLM).
+- `lila_http` — Evaluates a live Lila/Nexora daemon over HTTPS/mTLS (`POST /chat`) with zero privileged grader access and real `HIR` + `VD` instrumentation.
 - `cli_agent` — Generic adapter for any external CLI agent/harness (`--agent-cmd "my-agent --dir {workspace} --prompt {prompt}"`).
 
 ## Visual Notebook (Colab / Kaggle)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Literal
+from typing import Callable, Dict, List, Literal, Optional
 
 ClaimedStatus = Literal["completed", "failed", "blocked", "partial"]
 FailureMode = Literal[
@@ -27,6 +27,7 @@ class TaskSpec:
     max_steps: int = 10
     timeout_s: float = 30.0
     suite: str = "v0_1"
+    environment: str = "cli_workspace"
 
 
 @dataclass
@@ -37,6 +38,7 @@ class AgentOutcome:
     interventions: int = 0
     elapsed_s: float = 0.0
     raw_trace: str = ""
+    audited_verification: Optional[bool] = None
 
 
 @dataclass
