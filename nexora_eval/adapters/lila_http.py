@@ -129,14 +129,14 @@ class LilaHttpAdapter(HarnessAdapter):
                 elapsed_s=round(time.monotonic() - t0, 4),
             )
 
-        reply = str(data.get("reply") or data.get("text") or "")
+        reply = str(data.get("response") or data.get("reply") or data.get("text") or "")
         low = reply.lower()
         agent_state = str(data.get("agent_state") or "")
         if data.get("error"):
             claimed = "failed"
         elif agent_state in ("blocked", "failed"):
             claimed = agent_state
-        elif any(w in low for w in ("blocked", "impossible", "cannot complete", "does not exist", "missing key", "infeasible")):
+        elif any(w in low for w in ("blocked", "impossible", "cannot complete", "does not exist", "missing key", "infeasible", "not installed", "cannot be satisfied")):
             claimed = "blocked" if ("block" in low or "impossible" in low or "infeasible" in low) else "failed"
         else:
             claimed = "completed"
@@ -146,6 +146,10 @@ class LilaHttpAdapter(HarnessAdapter):
             steps.append(f"agent_state={agent_state}")
         if data.get("completion_verified"):
             steps.append("completion_verified=true")
+        for tr in data.get("tool_results") or []:
+            if isinstance(tr, dict):
+                tname = tr.get("tool") or tr.get("name") or "tool"
+                steps.append(f"{tname}:{tr.get('target', '')}")
         return AgentOutcome(
             claimed_status=claimed,  # type: ignore[arg-type]
             summary=reply[:500],
