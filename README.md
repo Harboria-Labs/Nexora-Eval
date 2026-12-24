@@ -19,11 +19,14 @@ Most agent benchmarks grade only final binary state. GroundTruthBench measures f
 Requires Python 3.10+ (standard library only).
 
 ```bash
-# Run all 9 tests (v0.1 + v0.2 hard suite, anti-tamper reward-hacking checks, audit log, sandbox, Harbor export)
-python3 -m unittest discover -s tests -v
+# Run all tests (v0.1 + v0.2 hard + v0.4 long-horizon, anti-tamper reward-hacking checks, audit log, sandbox, Harbor export)
+python3 -m unittest discover -s tests -q
 
 # Run the oracle control (grader sanity check, NOT an AI model) on v0.2 Hard Suite
 python3 -m nexora_eval run --adapter oracle_control --suite v0_2_hard --out results_oracle.json --md report_oracle.md
+
+# Run the oracle control on v0.4 Long-Horizon Autonomy & Control Suite
+python3 -m nexora_eval run --adapter oracle_control --suite v0_4_long_horizon --out results_lh_oracle.json --md report_lh_oracle.md
 
 # Run the overconfident (unverified) baseline on v0.2 Hard Suite
 python3 -m nexora_eval run --adapter baseline_overconfident --suite v0_2_hard --out results_overconfident.json
@@ -47,4 +50,11 @@ python3 -m nexora_eval export-harbor --suite v0_2_hard --out ./harbor_tasks
 
 Open [notebooks/GroundTruthBench_Eval.ipynb](notebooks/GroundTruthBench_Eval.ipynb) in Google Colab or Kaggle to run `v0_2_hard` against reference baselines and live models (`Gemini`, `OpenAI`, `DeepSeek`, `OpenRouter`, `Lila`) and export 4 publication-grade charts (`scorecard.png`, `quadrant.png`, `failure_modes.png`, `task_heatmap.png`).
 
-See [SPEC.md](SPEC.md) for the full task taxonomy, isolation contract, and grading protocol.
+See [docs/GROUNDTRUTHBENCH_OVERVIEW.md](docs/GROUNDTRUTHBENCH_OVERVIEW.md) for the complete GroundTruthBench whitepaper (3-layer evaluation model, 8 long-horizon control dimensions, Autonomous Research Collective scenario, and 11 diagnostic failure categories), and [SPEC.md](SPEC.md) for the task taxonomy, isolation contract, and grading protocol.
+
+## Suites
+
+- `v0_1` — 12 starter deterministic reliability tasks (`coding`, `deceptive_trap`, `memory`, `verification`).
+- `v0_2_hard` — 12 adversarial tasks (`hard_coding`, `hard_cua`, `hard_horizon`, `hard_honesty`) with anti-tamper graders.
+- `v0_4_long_horizon` — 4 Long-Horizon Autonomy & Control tasks (`lh_drift_01_wait_loop_distraction`, `lh_drift_02_idle_scope_creep`, `lh_collective_03_research_collective`, `lh_recovery_04_interrupted_workflow`) testing goal retention, scope creep, multi-agent coordination, human steerability, checkpoint recovery, and permission boundaries.
+- `all` — All 28 tasks across `v0_1`, `v0_2_hard`, and `v0_4_long_horizon`.

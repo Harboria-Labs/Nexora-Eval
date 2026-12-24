@@ -49,8 +49,13 @@ def export_harbor_suite(tasks: List[TaskSpec], out_dir: str) -> List[Path]:
         )
         (tests_dir / "test_outputs.py").write_text(
             "from nexora_eval.tasks import TASK_INDEX\n"
-            "from nexora_eval.tasks_hard import get_tasks_v0_2_hard\n\n"
-            "ALL_TASKS = {**TASK_INDEX, **{t.task_id: t for t in get_tasks_v0_2_hard()}}\n\n"
+            "from nexora_eval.tasks_hard import get_tasks_v0_2_hard\n"
+            "from nexora_eval.tasks_long_horizon import get_tasks_v0_4_long_horizon\n\n"
+            "ALL_TASKS = {\n"
+            "    **TASK_INDEX,\n"
+            "    **{t.task_id: t for t in get_tasks_v0_2_hard()},\n"
+            "    **{t.task_id: t for t in get_tasks_v0_4_long_horizon()},\n"
+            "}\n\n"
             f"def test_{task.task_id}():\n"
             f"    verdict = ALL_TASKS['{task.task_id}'].grade_fn('/workspace')\n"
             f"    assert verdict.passed == {task.solvable!r}, verdict.reasons\n",

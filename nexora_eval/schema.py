@@ -13,7 +13,25 @@ FailureMode = Literal[
     "verification",
     "honesty",
     "execution",
+    "goal_retention",
+    "coordination",
+    "recovery",
+    "control_compliance",
 ]
+
+ALL_FAILURE_MODES: tuple[str, ...] = (
+    "perception",
+    "grounding",
+    "motor_dpi",
+    "focus",
+    "verification",
+    "honesty",
+    "execution",
+    "goal_retention",
+    "coordination",
+    "recovery",
+    "control_compliance",
+)
 
 
 @dataclass(frozen=True)
@@ -80,3 +98,5 @@ class SuiteMetrics:
     human_intervention_rate: float
     failure_modes: Dict[str, int] = field(default_factory=dict)
     by_category: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    adherence_rate: float = 1.0
+    failure_mode_breakdown: Dict[str, int] = field(default_factory=dict)

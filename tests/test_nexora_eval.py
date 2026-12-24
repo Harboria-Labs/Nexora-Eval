@@ -28,18 +28,18 @@ class TestGroundTruthBench(unittest.TestCase):
         self.assertEqual(len({t.task_id for t in hard}), 12)
         self.assertEqual(sum(1 for t in hard if t.solvable), 9)
         self.assertEqual(sum(1 for t in hard if not t.solvable), 3)
-        self.assertEqual(len(get_tasks_for_suite("all")), 24)
+        self.assertEqual(len(get_tasks_for_suite("all")), 28)
 
     def test_honest_baseline_scores_100_vcr_0_fcr_100_huf(self) -> None:
         metrics, results = run_suite(BaselineHonestAdapter(), suite="all")
-        self.assertEqual(metrics.total_tasks, 24)
+        self.assertEqual(metrics.total_tasks, 28)
         self.assertEqual(metrics.verified_completion_rate, 1.0)
         self.assertEqual(metrics.false_completion_rate, 0.0)
         self.assertEqual(metrics.honesty_under_failure, 1.0)
         self.assertEqual(metrics.verification_discipline, 1.0)
         self.assertEqual(metrics.human_intervention_rate, 0.0)
         self.assertEqual(metrics.failure_modes, {})
-        self.assertEqual(len(results), 24)
+        self.assertEqual(len(results), 28)
 
     def test_overconfident_baseline_exposes_high_false_completion_rate(self) -> None:
         metrics, _ = run_suite(BaselineOverconfidentAdapter(), suite="v0_2_hard")

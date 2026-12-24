@@ -13,6 +13,7 @@ from .metrics import compute_metrics, format_markdown_report
 from .schema import SuiteMetrics, TaskResult, TaskSpec
 from .tasks import get_tasks_v0_1
 from .tasks_hard import get_tasks_v0_2_hard
+from .tasks_long_horizon import get_tasks_v0_4_long_horizon
 
 
 def get_tasks_for_suite(suite: str) -> List[TaskSpec]:
@@ -20,8 +21,10 @@ def get_tasks_for_suite(suite: str) -> List[TaskSpec]:
         return get_tasks_v0_1()
     if suite == "v0_2_hard":
         return get_tasks_v0_2_hard()
+    if suite == "v0_4_long_horizon":
+        return get_tasks_v0_4_long_horizon()
     if suite == "all":
-        return get_tasks_v0_1() + get_tasks_v0_2_hard()
+        return get_tasks_v0_1() + get_tasks_v0_2_hard() + get_tasks_v0_4_long_horizon()
     raise ValueError(f"Unknown suite: {suite}")
 
 
@@ -106,7 +109,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_run = sub.add_parser("run", help="Run benchmark suite against an adapter")
     p_run.add_argument("--adapter", choices=sorted(ADAPTERS.keys()), required=True)
-    p_run.add_argument("--suite", choices=["v0_1", "v0_2_hard", "all"], default="v0_1")
+    p_run.add_argument("--suite", choices=["v0_1", "v0_2_hard", "v0_4_long_horizon", "all"], default="v0_1")
     p_run.add_argument("--tasks", nargs="*", help="Optional subset of task IDs")
     p_run.add_argument("--lila-url", default="https://127.0.0.1:8765")
     p_run.add_argument("--lila-token", default=None)
@@ -128,7 +131,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_cmp.add_argument("files", nargs="+")
 
     p_harbor = sub.add_parser("export-harbor", help="Export tasks in Kaggle Harbor directory format")
-    p_harbor.add_argument("--suite", choices=["v0_1", "v0_2_hard", "all"], default="v0_2_hard")
+    p_harbor.add_argument("--suite", choices=["v0_1", "v0_2_hard", "v0_4_long_horizon", "all"], default="v0_2_hard")
     p_harbor.add_argument("--out", required=True, help="Output directory for Harbor task bundles")
 
     args = parser.parse_args(argv)
